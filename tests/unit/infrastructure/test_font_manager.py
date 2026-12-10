@@ -118,7 +118,7 @@ async def test_ensure_table_font_downloads_when_missing(tmp_path: Path):
             side_effect=[False, False, True],
         ),
         patch(
-            "astrbot_plugin_rsshub.src.infrastructure.rendering.font_manager.HttpFetcher",
+            "astrbot_plugin_rsshub.src.infrastructure.fetcher.http.HttpFetcher",
             return_value=mock_fetcher,
         ),
         patch(
@@ -160,7 +160,7 @@ async def test_ensure_table_font_returns_none_on_download_failure(tmp_path: Path
             return_value=False,
         ),
         patch(
-            "astrbot_plugin_rsshub.src.infrastructure.rendering.font_manager.HttpFetcher",
+            "astrbot_plugin_rsshub.src.infrastructure.fetcher.http.HttpFetcher",
             return_value=mock_fetcher,
         ),
     ):
@@ -209,7 +209,7 @@ async def test_ensure_table_font_runtime_no_download_when_unconfigured(tmp_path:
             return_value=target,
         ),
         patch(
-            "astrbot_plugin_rsshub.src.infrastructure.rendering.font_manager.HttpFetcher",
+            "astrbot_plugin_rsshub.src.infrastructure.fetcher.http.HttpFetcher",
         ) as mock_fetcher_cls,
     ):
         result = await ensure_table_font_runtime()

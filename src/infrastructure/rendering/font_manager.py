@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from ..fetcher.http import HttpFetcher
 from ..utils.logger import get_logger
 from ..utils.paths import get_plugin_data_dir
 
@@ -165,6 +164,8 @@ async def _download_and_verify(
     timeout: int,
 ) -> Path | None:
     effective_timeout = max(_DOWNLOAD_TIMEOUT_FLOOR, int(timeout or 0))
+    from ..fetcher.http import HttpFetcher
+
     fetcher = HttpFetcher(timeout=effective_timeout, proxy=http_proxy)
     try:
         logger.info("开始下载表格字体: url=%s", TABLE_FONT_URL)
