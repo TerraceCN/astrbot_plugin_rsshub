@@ -287,8 +287,10 @@ class HTMLParser:
             return TextContent(text=f"*{text}*") if text else None
 
         if tag_name in ("u", "ins"):
+            # Markdown 没有下划线语法，__text__ 在多数客户端会被当成加粗；
+            # 这里直接保留文本，避免 __init__ 这类内容被误伤。
             text = tag.get_text().strip()
-            return TextContent(text=f"__{text}__") if text else None
+            return TextContent(text=text) if text else None
 
         if tag_name == "code":
             text = tag.get_text()

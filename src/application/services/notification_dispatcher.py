@@ -33,6 +33,7 @@ from ...infrastructure.pipeline import (
     EntryFormattedParts,
     EntryTextFormatter,
     MessageFormatter,
+    strip_plain_markdown,
 )
 from ...infrastructure.rendering import (
     LongImagePayload,
@@ -1406,7 +1407,9 @@ class NotificationDispatcher:
         options: EffectivePushOptions,
     ) -> EntryFormattedParts:
         if raw_entry is None:
-            cleaned = await _entry_text_formatter.clean_text(fallback_content)
+            cleaned = strip_plain_markdown(
+                await _entry_text_formatter.clean_text(fallback_content)
+            )
             if options.length_limit > 0:
                 cleaned = _entry_text_formatter._truncate(
                     cleaned,

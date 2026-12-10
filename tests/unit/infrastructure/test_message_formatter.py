@@ -20,6 +20,9 @@ from astrbot_plugin_rsshub.src.infrastructure.pipeline import (
     MessageComponentSorter,
     MessageFormatter,
 )
+from astrbot_plugin_rsshub.src.infrastructure.pipeline.entry_formatter import (
+    strip_plain_markdown,
+)
 from astrbot_plugin_rsshub.src.infrastructure.rendering import (
     TableImageRenderer,
     TableImageRenderResult,
@@ -554,3 +557,39 @@ def test_formatter_build_components_gif_conversion():
     ]
     assert media_items == [("media", "image", "/tmp/video.gif")]
     assert all(c.text == "hello" for c in components if c.kind == "text")
+
+
+@pytest.mark.asyncio
+async def test_format_entry_strips_markdown_markers_in_plain_text():
+    formatter = EntryTextFormatter()
+
+    text = await formatter.format_entry(
+        EntryFormatInput(
+            title="标题",
+            content=(
+                "<p><strong>加粗内容</strong> 和 <em>斜体内容</em>，"
+                "以及 <u>下划线</u> 与 <code>print(1)</code></p>"
+                "<p>数学表达式 3*4 和 a * b 保持原样</p>"
+            ),
+            link="https://example.com/post",
+            feed_title="来源",
+        ),
+        EffectivePushOptions(),
+    )
+
+    assert "**" not in text
+    assert "*斜体内容*" not in text
+    assert "<u>" not in text
+    assert "加粗内容" in text
+    assert "斜体内容" in text
+    assert "下划线" in text
+    assert "print(1)" in text
+    assert "3*4" in text
+    assert "a * b" in text
+
+
+def test_strip_plain_markdown_keeps_literal_asterisks():
+    assert strip_plain_markdown("3*4 与 a * b") == "3*4 与 a * b"
+    assert strip_plain_markdown("**加粗** 与 *斜体*") == "加粗 与 斜体"
+    assert strip_plain_markdown("__init__") == "__init__"
+    assert strip_plain_markdown("`code`") == "code"

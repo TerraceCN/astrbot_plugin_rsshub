@@ -12,6 +12,29 @@ from ..utils import get_logger
 
 logger = get_logger()
 
+_CODE_BLOCK_RE = re.compile(r"```[^\n]*\n?(.*?)```", re.DOTALL)
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+_BOLD_RE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", re.DOTALL)
+_ITALIC_RE = re.compile(r"(?<!\*)\*(?=\S)(.+?)(?<=\S)\*(?!\*)", re.DOTALL)
+
+
+def strip_plain_markdown(value: str) -> str:
+    """Remove inline Markdown markers emitted by the HTML parser.
+
+    The parser represents <strong>/<em>/<u>/<code> as Markdown so that
+    Markdown-capable platforms can keep formatting. Plain-text and long-image
+    output must not show the literal ``**``/``*`` characters.
+    """
+    text = str(value or "")
+    if not text:
+        return ""
+    text = _CODE_BLOCK_RE.sub(r"\1", text)
+    text = _INLINE_CODE_RE.sub(r"\1", text)
+    text = _BOLD_RE.sub(r"\1", text)
+    text = _ITALIC_RE.sub(r"\1", text)
+    return text
+
+
 class EntryOutputFormat(str, Enum):
     """Output text format for platform-specific rendering."""
 
@@ -112,6 +135,8 @@ class EntryTextFormatter:
         """
         options = options or EffectivePushOptions()
         body, title, tags = await self._format_body_parts(entry, options)
+        body = strip_plain_markdown(body)
+        title = strip_plain_markdown(title)
         link = str(entry.link or "").strip()
         feed_title = await self.clean_text(entry.feed_title)
         feed_link = str(entry.feed_link or "").strip()

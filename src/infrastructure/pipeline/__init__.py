@@ -7,6 +7,7 @@ from .entry_formatter import (
     EntryFormattedParts,
     EntryOutputFormat,
     EntryTextFormatter,
+    strip_plain_markdown,
 )
 from .formatter import MessageChainFormatter, MessageFormatter
 
@@ -16,6 +17,7 @@ __all__ = [
     "EntryFormattedParts",
     "EntryOutputFormat",
     "EntryTextFormatter",
+    "strip_plain_markdown",
     "MessageComponent",
     "MessageComponentSorter",
     "MessageChainFormatter",
