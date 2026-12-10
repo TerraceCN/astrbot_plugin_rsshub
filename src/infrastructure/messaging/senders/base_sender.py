@@ -727,11 +727,23 @@ class DefaultMessageSender:
         timeout = self._get_timeout_seconds()
         proxy = self._get_proxy()
 
-        effective_prepared = request.prepared_media
-        if effective_prepared is None and request.media:
-            effective_prepared = await self.prepare_media(
+        effective_prepared = list(request.prepared_media or [])
+        if request.media:
+            prepared_remote = await self.prepare_media(
                 request.media, timeout=timeout, proxy=proxy
             )
+            existing_urls = {
+                str(item.original_url)
+                for item in effective_prepared
+                if str(item.original_url or "").strip()
+            }
+            for item in prepared_remote:
+                original_url = str(item.original_url or "").strip()
+                if original_url and original_url in existing_urls:
+                    continue
+                effective_prepared.append(item)
+        if not effective_prepared:
+            effective_prepared = None
         effective_prepared = self._apply_generated_layout_local_paths(
             request,
             effective_prepared,

@@ -435,6 +435,9 @@ def test_heal_astrbot_plugin_config_returns_no_changes_for_clean_config():
         "media": {
             key: value["default"] for key, value in schema["media"]["items"].items()
         },
+        "render": {
+            key: value["default"] for key, value in schema["render"]["items"].items()
+        },
         "content_handlers": {
             key: value["default"]
             for key, value in schema["content_handlers"]["items"].items()

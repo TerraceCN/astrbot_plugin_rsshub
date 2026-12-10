@@ -26,13 +26,19 @@ from ...domain.repositories.push_history_repository import PushHistoryRepository
 from ...domain.repositories.subscription_repository import SubscriptionRepository
 from ...domain.repositories.user_repository import UserRepository
 from ...infrastructure.config import BasicSettings, SubscriptionDefaults
+from ...infrastructure.messaging.senders.types import PreparedMedia
 from ...infrastructure.pipeline import (
     EffectivePushOptions,
     EntryFormatInput,
+    EntryFormattedParts,
     EntryTextFormatter,
     MessageFormatter,
 )
-from ...infrastructure.rendering import cleanup_ephemeral_generated_media_paths
+from ...infrastructure.rendering import (
+    LongImagePayload,
+    LongImageRenderer,
+    cleanup_ephemeral_generated_media_paths,
+)
 from ...infrastructure.utils import get_logger
 from ...shared.constants import (
     INHERIT_VALUE,
@@ -96,6 +102,7 @@ class PreparedSubscriptionDispatch:
     effective_media_items: list[tuple[str, str]] | None
     effective_layout: list[LayoutFragment] | None
     persisted_media_urls: list[str] | None
+    render_payload: LongImagePayload | None = None
 
 
 def is_unrecoverable_error(error: str) -> bool:
@@ -258,6 +265,7 @@ class NotificationDispatcher:
         content_handler_runtime: ContentHandlerRuntime | None = None,
         subscription_defaults: SubscriptionDefaults | None = None,
         basic_settings: BasicSettings | None = None,
+        long_image_renderer: LongImageRenderer | None = None,
     ):
         self._subscription_repo = subscription_repo
         self._user_repo = user_repo
@@ -274,6 +282,7 @@ class NotificationDispatcher:
             subscription_defaults or SubscriptionDefaults()
         )
         self._basic_settings = basic_settings or BasicSettings()
+        self._long_image_renderer = long_image_renderer
 
     @staticmethod
     def _target_from_subscription(subscription) -> SendTarget:
@@ -671,7 +680,7 @@ class NotificationDispatcher:
                         else entry_link
                     )
                     effective_options = self._resolve_effective_push_options(sub, user)
-                    effective_content = await self._format_effective_entry_content(
+                    formatted_parts = await self._format_effective_entry_parts(
                         fallback_content=content,
                         raw_entry=processed_entry,
                         entry_title=effective_title,
@@ -680,6 +689,7 @@ class NotificationDispatcher:
                         feed_link=feed_link,
                         options=effective_options,
                     )
+                    effective_content = formatted_parts.content
                     if not effective_options.notify:
                         await self._save_skipped_history(
                             subscription=sub,
@@ -758,6 +768,26 @@ class NotificationDispatcher:
                     if effective_layout:
                         layouts_to_cleanup.append(effective_layout)
 
+                    render_payload = None
+                    if (
+                        self._long_image_renderer is not None
+                        and effective_send_mode != SEND_MODE_LINK_ONLY
+                    ):
+                        candidate_payload = self._build_long_image_payload(
+                            parts=formatted_parts,
+                            media_items=effective_media_items,
+                            layout=effective_layout,
+                            entry_link=effective_link,
+                            feed_title=(
+                                processed_entry.feed_title
+                                if processed_entry is not None
+                                else ""
+                            )
+                            or feed_title,
+                        )
+                        if self._long_image_renderer.should_render(candidate_payload):
+                            render_payload = candidate_payload
+
                     # 发送前指纹保护（dispatch_guard）
                     # 检查是否已有相同 entry_guid 的成功推送记录
                     if entry_guid and not bypass_success_dedup:
@@ -813,6 +843,7 @@ class NotificationDispatcher:
                                 and persisted_media_urls
                                 else None
                             ),
+                            render_payload=render_payload,
                         )
                     )
 
@@ -925,6 +956,7 @@ class NotificationDispatcher:
                         sub_id=sub.id,
                         send_mode=prepared.effective_send_mode,
                         style=prepared.effective_style,
+                        render_payload=prepared.render_payload,
                     )
 
                     # 5. 更新推送状态
@@ -1121,6 +1153,7 @@ class NotificationDispatcher:
         send_mode: int | None = None,
         style: int = 0,
         sender_strategy: Any = None,
+        render_payload: LongImagePayload | None = None,
     ) -> dict[str, Any]:
         return await self._send_to_session(
             target=target,
@@ -1138,6 +1171,7 @@ class NotificationDispatcher:
             send_mode=send_mode,
             style=style,
             sender_strategy=sender_strategy,
+            render_payload=render_payload,
         )
 
     async def _send_to_session(
@@ -1158,6 +1192,7 @@ class NotificationDispatcher:
         send_mode: int | None = None,
         style: int = 0,
         sender_strategy: Any = None,
+        render_payload: LongImagePayload | None = None,
     ) -> dict[str, Any]:
         """
         发送通知到指定目标
@@ -1195,24 +1230,84 @@ class NotificationDispatcher:
                     target_session,
                     target.sub_id,
                 )
-                return await sender.send_to_user(
-                    SendRequest(
-                        session_id=target_session,
-                        message=content,
-                        media=normalized_media if normalized_media else None,
-                        layout=layout,
-                    ),
-                    context=MessageContext(
-                        channel_title=channel_title,
-                        channel_link=channel_link,
-                        entry_title=entry_title,
-                        entry_link=entry_link,
-                        platform_name=target.platform_name or "",
-                        send_mode=self._normalize_send_mode_value(send_mode),
-                        style=style,
-                        sender_strategy=sender_strategy,
-                    ),
+                message_context = MessageContext(
+                    channel_title=channel_title,
+                    channel_link=channel_link,
+                    entry_title=entry_title,
+                    entry_link=entry_link,
+                    platform_name=target.platform_name or "",
+                    send_mode=self._normalize_send_mode_value(send_mode),
+                    style=style,
+                    sender_strategy=sender_strategy,
                 )
+                rendered = None
+                try:
+                    if render_payload is not None and self._long_image_renderer:
+                        rendered = await self._long_image_renderer.render(
+                            render_payload
+                        )
+                    if rendered is not None:
+                        embedded = set(rendered.embedded_urls)
+                        remaining_media = [
+                            item
+                            for item in normalized_media
+                            if not (item[0] == "image" and item[1] in embedded)
+                        ]
+                        prepared = [
+                            PreparedMedia(
+                                media_type="image",
+                                original_url="",
+                                local_path=rendered.path,
+                                detected_mime="image/jpeg",
+                                detected_suffix=".jpg",
+                                detection_source="t2i_long_image",
+                                generated=True,
+                            )
+                        ]
+                        logger.info(
+                            "long_image_push: session=%s, path=%s, embedded=%s, "
+                            "remaining_media=%s",
+                            target_session,
+                            rendered.path,
+                            len(embedded),
+                            len(remaining_media),
+                        )
+                        result = await sender.send_to_user(
+                            SendRequest(
+                                session_id=target_session,
+                                message="",
+                                media=remaining_media or None,
+                                prepared_media=prepared,
+                            ),
+                            context=message_context,
+                        )
+                        if result.ok:
+                            return result
+                        logger.warning(
+                            "long_image_send_failed, falling back to text: session=%s, "
+                            "err=%s",
+                            target_session,
+                            result.detail,
+                        )
+                    return await sender.send_to_user(
+                        SendRequest(
+                            session_id=target_session,
+                            message=content,
+                            media=normalized_media if normalized_media else None,
+                            layout=layout,
+                        ),
+                        context=message_context,
+                    )
+                finally:
+                    if rendered is not None:
+                        try:
+                            rendered.path.unlink(missing_ok=True)
+                        except OSError as exc:
+                            logger.warning(
+                                "long_image_cleanup_failed: path=%s, err=%s",
+                                rendered.path,
+                                exc,
+                            )
 
             job_result = await self._push_job_queue.enqueue(
                 target_session,
@@ -1300,7 +1395,7 @@ class NotificationDispatcher:
         return limited
 
     @staticmethod
-    async def _format_effective_entry_content(
+    async def _format_effective_entry_parts(
         *,
         fallback_content: str,
         raw_entry: EntryContentContext | None,
@@ -1309,7 +1404,7 @@ class NotificationDispatcher:
         feed_title: str,
         feed_link: str,
         options: EffectivePushOptions,
-    ) -> str:
+    ) -> EntryFormattedParts:
         if raw_entry is None:
             cleaned = await _entry_text_formatter.clean_text(fallback_content)
             if options.length_limit > 0:
@@ -1317,8 +1412,8 @@ class NotificationDispatcher:
                     cleaned,
                     options.length_limit,
                 )
-            return cleaned
-        return await _entry_text_formatter.format_entry(
+            return EntryFormattedParts(body=cleaned, content=cleaned)
+        return await _entry_text_formatter.format_entry_parts(
             EntryFormatInput(
                 title=raw_entry.title or entry_title,
                 content=raw_entry.content or raw_entry.summary,
@@ -1330,6 +1425,40 @@ class NotificationDispatcher:
                 tags=tuple(getattr(raw_entry, "tags", ()) or ()),
             ),
             options,
+        )
+
+    @staticmethod
+    def _build_long_image_payload(
+        *,
+        parts: EntryFormattedParts,
+        media_items: list[tuple[str, str]] | None,
+        layout: list[LayoutFragment] | None,
+        entry_link: str,
+        feed_title: str,
+    ) -> LongImagePayload:
+        images: list[str] = []
+        seen: set[str] = set()
+
+        def add_image(url: str) -> None:
+            value = str(url or "").strip()
+            if not value or value in seen:
+                return
+            seen.add(value)
+            images.append(value)
+
+        for media_type, url in media_items or []:
+            if str(media_type or "").strip().lower() == "image":
+                add_image(url)
+        for fragment in layout or []:
+            if str(fragment.kind or "").strip() == "image":
+                add_image(fragment.url)
+        return LongImagePayload(
+            title=parts.title,
+            body=parts.body,
+            tags=parts.tags,
+            link=str(entry_link or "").strip(),
+            source=str(feed_title or "").strip(),
+            images=tuple(images),
         )
 
     async def dispatch_pending_retries(self, limit: int = 100) -> dict[str, int]:

@@ -239,6 +239,43 @@ class MediaConfig(BaseModel):
         return profile
 
 
+class RenderConfig(BaseModel):
+    """长图渲染配置，字段集与 _conf_schema.json render.items 对齐。"""
+
+    always_render: bool = Field(default=False, description="始终渲染长图")
+    include_images: bool = Field(default=True, description="有图片时渲染长图")
+    text_threshold: int = Field(default=2000, description="文字长度渲染阈值")
+    retry_times: int = Field(default=2, description="渲染失败重试次数")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> RenderConfig:
+        if not data:
+            return cls()
+        return cls.model_validate({**cls().model_dump(), **(data or {})})
+
+    @field_validator("text_threshold", mode="before")
+    @classmethod
+    def normalize_text_threshold(cls, value: Any) -> int:
+        if value is None or isinstance(value, bool):
+            return 2000
+        try:
+            threshold = int(value)
+        except (TypeError, ValueError):
+            return 2000
+        return max(0, threshold)
+
+    @field_validator("retry_times", mode="before")
+    @classmethod
+    def normalize_retry_times(cls, value: Any) -> int:
+        if value is None or isinstance(value, bool):
+            return 2
+        try:
+            retry_times = int(value)
+        except (TypeError, ValueError):
+            return 2
+        return min(10, max(0, retry_times))
+
+
 class HttpConfig(BaseModel):
     """HTTP 网络配置。"""
 
@@ -314,6 +351,7 @@ class RsshubPluginConfig(BaseModel):
     http_config: HttpConfig = Field(default_factory=HttpConfig)
     global_config: GlobalConfig = Field(default_factory=GlobalConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    render: RenderConfig = Field(default_factory=RenderConfig)
     content_handlers: ContentHandlersConfig = Field(
         default_factory=ContentHandlersConfig
     )
@@ -357,6 +395,7 @@ class RsshubPluginConfig(BaseModel):
             )
 
         global_cfg = astrbot_config.get("global_config", {})
+        render_cfg = astrbot_config.get("render", {})
         content_handlers_cfg = astrbot_config.get("content_handlers", {})
         sender_strategies_cfg = astrbot_config.get("sender_strategies")
         route_knowledge_cfg = astrbot_config.get("route_knowledge", {})
@@ -366,6 +405,7 @@ class RsshubPluginConfig(BaseModel):
             http_config=HttpConfig.from_dict(http_cfg),
             global_config=GlobalConfig.from_dict(global_cfg),
             media=MediaConfig.from_dict(media_cfg),
+            render=RenderConfig.from_dict(render_cfg),
             content_handlers=ContentHandlersConfig.from_dict(content_handlers_cfg),
             sender_strategies=SenderStrategiesConfig.from_config(sender_strategies_cfg),
             route_knowledge=RouteKnowledgeConfig.from_dict(route_knowledge_cfg),

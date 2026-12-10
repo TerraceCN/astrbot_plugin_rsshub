@@ -6,6 +6,12 @@ from .font_manager import (
     get_runtime_font_dir,
     get_runtime_font_path,
 )
+from .long_image_renderer import (
+    LongImagePayload,
+    LongImageRenderResult,
+    LongImageRenderer,
+    build_long_image_html,
+)
 from .table_image_renderer import (
     TABLE_FONT_DIR_ENV,
     TABLE_FONT_PATH_ENV,
@@ -17,6 +23,10 @@ from .table_image_renderer import (
 )
 
 __all__ = [
+    "LongImagePayload",
+    "LongImageRenderResult",
+    "LongImageRenderer",
+    "build_long_image_html",
     "TABLE_FONT_DIR_ENV",
     "TABLE_FONT_FILENAME",
     "TABLE_FONT_PATH_ENV",

@@ -72,7 +72,7 @@ from .src.infrastructure.persistence import (
     get_user_repository,
 )
 from .src.infrastructure.pipeline import EntryTextFormatter
-from .src.infrastructure.rendering import TableImageRenderer
+from .src.infrastructure.rendering import LongImageRenderer, TableImageRenderer
 from .src.infrastructure.rendering.font_manager import (
     configure_table_font_download,
     prefetch_table_font,
@@ -418,6 +418,14 @@ async def _build_dependencies(
         ),
         subscription_defaults=app_settings.subscription_defaults,
         basic_settings=app_settings.basic,
+        long_image_renderer=LongImageRenderer(
+            html_renderer=getattr(context, "html_renderer", None),
+            settings=app_settings.render,
+            proxy=app_settings.http.proxy,
+            media_timeout=app_settings.http.media_timeout,
+            image_relay_base_url=app_settings.media.image_relay_base_url,
+            media_relay_base_url=app_settings.media.media_relay_base_url,
+        ),
     )
     polling_service = FeedPollingService(
         feed_repo=feed_repo,

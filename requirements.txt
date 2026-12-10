@@ -11,3 +11,6 @@ filetype>=1.2.0
 
 # Telegraph SOCKS 代理支持
 aiohttp-socks>=0.10.1
+
+# 长图页脚二维码
+qrcode>=8.0

@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from ...shared.constants import (
+    GIF_TRANSCODE_PROFILE_COMPATIBILITY,
+    GIF_TRANSCODE_PROFILE_OPTIONS,
     MEDIA_CACHE_TTL_SECONDS_DEFAULT,
     MEDIA_CACHE_TTL_SECONDS_MIN,
     ONEBOT_NAPCAT_STREAM_MODE_DEFAULT,
@@ -18,8 +20,6 @@ from ...shared.constants import (
     QQ_OFFICIAL_MEDIA_THRESHOLD_DEFAULT,
     SENDER_STRATEGY_ENABLED_PLATFORMS,
     TELEGRAM_PHOTO_MAX_BYTES,
-    GIF_TRANSCODE_PROFILE_COMPATIBILITY,
-    GIF_TRANSCODE_PROFILE_OPTIONS,
 )
 from .models import (
     ApplicationSettings,
@@ -30,6 +30,7 @@ from .models import (
     MediaPlatformLimits,
     MediaSettings,
     PlatformStrategySettings,
+    RenderSettings,
     RouteKnowledgeSettings,
     RSSSettings,
     SchedulerSettings,
@@ -262,6 +263,7 @@ def build_application_settings(config: Any) -> ApplicationSettings:
     content_handlers_cfg = _get_value(config, "content_handlers")
     sender_cfg = _get_value(config, "sender_strategies")
     route_knowledge_cfg = _get_value(config, "route_knowledge")
+    render_cfg = _get_value(config, "render")
 
     http = HttpSettings(
         proxy=_normalize_proxy_url(
@@ -358,7 +360,15 @@ def build_application_settings(config: Any) -> ApplicationSettings:
         qq_official_degrade_strategy=QQ_OFFICIAL_DEGRADE_STRATEGY_DEFAULT,
     )
 
+    render = RenderSettings(
+        always_render=bool(_get_value(render_cfg, "always_render", False)),
+        include_images=bool(_get_value(render_cfg, "include_images", True)),
+        text_threshold=max(0, int(_get_value(render_cfg, "text_threshold", 2000) or 0)),
+        retry_times=min(10, max(0, int(_get_value(render_cfg, "retry_times", 2) or 0))),
+    )
+
     return ApplicationSettings(
+        render=render,
         basic=basic,
         fetch=FeedFetchSettings(
             timeout=basic.timeout,

@@ -270,6 +270,47 @@
       }
     }
   },
+  "render": {
+    "type": "object",
+    "description": "长图渲染",
+    "hint": "将 RSS 内容渲染成一张长图发送，避免多图被拆成多条消息；需要 AstrBot 已启用并配置 t2i 服务",
+    "items": {
+      "always_render": {
+        "type": "bool",
+        "description": "始终渲染长图",
+        "hint": "开启后每条 RSS 推送都渲染为长图；关闭时仅在正文长度超过阈值时渲染",
+        "default": false
+      },
+      "include_images": {
+        "type": "bool",
+        "description": "有图片时渲染长图",
+        "hint": "开启后条目包含图片就触发长图渲染，并把正文图片嵌入长图、不再单独发送；关闭后图片不触发渲染，图片仍按普通媒体发送（文字阈值和始终渲染仍可触发纯文字长图）",
+        "default": true
+      },
+      "text_threshold": {
+        "type": "int",
+        "description": "文字长度渲染阈值",
+        "hint": "正文字符数超过该值时渲染长图；0 表示不按长度触发（仍可用「始终渲染」）",
+        "default": 2000,
+        "slider": {
+          "min": 0,
+          "max": 50000,
+          "step": 100
+        }
+      },
+      "retry_times": {
+        "type": "int",
+        "description": "渲染失败重试次数",
+        "hint": "首次渲染失败后再重试的次数；0 表示不重试，最终失败会回退为普通文本发送",
+        "default": 2,
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        }
+      }
+    }
+  },
     "sender_strategies": {
     "type": "object",
     "description": "平台发送策略配置",

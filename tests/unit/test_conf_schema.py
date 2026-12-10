@@ -16,6 +16,7 @@ def test_conf_schema_is_scoped_to_startup_credentials_and_sender_strategies():
         "content_handlers",
         "http_config",
         "media",
+        "render",
         "route_knowledge",
         "sender_strategies",
     }
@@ -174,6 +175,32 @@ def test_conf_schema_is_scoped_to_startup_credentials_and_sender_strategies():
         "custom",
     ]
     assert media_items["ffmpeg_mirror_custom_url"]["default"] == ""
+
+    render_items = schema["render"]["items"]
+    assert set(render_items) == {
+        "always_render",
+        "include_images",
+        "text_threshold",
+        "retry_times",
+    }
+    assert render_items["always_render"]["type"] == "bool"
+    assert render_items["always_render"]["default"] is False
+    assert render_items["include_images"]["type"] == "bool"
+    assert render_items["include_images"]["default"] is True
+    assert render_items["text_threshold"]["type"] == "int"
+    assert render_items["text_threshold"]["default"] == 2000
+    assert render_items["text_threshold"]["slider"] == {
+        "min": 0,
+        "max": 50000,
+        "step": 100,
+    }
+    assert render_items["retry_times"]["type"] == "int"
+    assert render_items["retry_times"]["default"] == 2
+    assert render_items["retry_times"]["slider"] == {
+        "min": 0,
+        "max": 10,
+        "step": 1,
+    }
 
     sender_strategies = schema["sender_strategies"]
     sender_strategy_options = [

@@ -51,6 +51,7 @@ class InfrastructureMessageSenderAdapter:
                 session_id=request.session_id,
                 message=request.message,
                 media=request.media,
+                prepared_media=request.prepared_media,
                 layout=request.layout,
             ),
             context=infra_context,

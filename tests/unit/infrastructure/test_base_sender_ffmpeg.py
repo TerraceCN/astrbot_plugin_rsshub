@@ -8,11 +8,11 @@ from astrbot_plugin_rsshub.src.domain.entities.content_types import (
     LayoutFragment,
     build_generated_media_url,
 )
-from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.base_sender import (
-    DefaultMessageSender,
-)
 from astrbot_plugin_rsshub.src.infrastructure.media.media_downloader import (
     MediaDownloader,
+)
+from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.base_sender import (
+    DefaultMessageSender,
 )
 from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.onebot_sender import (
     OneBotMessageSender,
@@ -23,14 +23,14 @@ from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.qq_official_send
 from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.telegram_sender import (
     TelegramMessageSender,
 )
-from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.weixin_oc_sender import (
-    WeixinOCMessageSender,
-)
 from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.types import (
     MessageContext,
     PreparedMedia,
-    SendResult,
     SendRequest,
+    SendResult,
+)
+from astrbot_plugin_rsshub.src.infrastructure.messaging.senders.weixin_oc_sender import (
+    WeixinOCMessageSender,
 )
 
 
@@ -929,3 +929,45 @@ async def test_platform_senders_clean_self_prepared_owned_paths(
     if sender_cls is not OneBotMessageSender:
         assert result.ok is True
     assert not owned.exists()
+
+
+@pytest.mark.asyncio
+async def test_prepare_effective_media_merges_prepared_with_remote(tmp_path):
+    """Long-image sends pass one prepared image plus remaining remote media."""
+    sender = DefaultMessageSender()
+    local_image = tmp_path / "long.jpg"
+    remote_image = tmp_path / "remote.jpg"
+    request = SendRequest(
+        session_id="x",
+        message="",
+        media=[("image", "https://example.com/a.png")],
+        prepared_media=[
+            PreparedMedia(
+                media_type="image",
+                original_url="",
+                local_path=local_image,
+                generated=True,
+            )
+        ],
+    )
+
+    async def fake_prepare(media, timeout=30, proxy=""):
+        return [
+            PreparedMedia(
+                media_type="image",
+                original_url="https://example.com/a.png",
+                local_path=remote_image,
+            )
+        ]
+
+    sender.prepare_media = fake_prepare  # type: ignore[method-assign]
+
+    prepared = await sender._prepare_effective_media(request)
+
+    assert prepared is not None
+    assert [item.original_url for item in prepared] == [
+        "",
+        "https://example.com/a.png",
+    ]
+    assert prepared[0].local_path == local_image
+    assert prepared[1].local_path == remote_image

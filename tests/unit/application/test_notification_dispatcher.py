@@ -2341,3 +2341,142 @@ async def test_dispatch_telegraph_failure_falls_back_to_native_send(monkeypatch)
     )
 
     assert stats["success"] == 1
+
+
+class FakeLongImageRenderer:
+    def __init__(self, path: Path, embedded_urls: tuple[str, ...] = ()) -> None:
+        self.path = path
+        self.embedded_urls = embedded_urls
+        self.payloads = []
+
+    def should_render(self, payload) -> bool:
+        return True
+
+    async def render(self, payload):
+        self.payloads.append(payload)
+        from astrbot_plugin_rsshub.src.infrastructure.rendering import (
+            LongImageRenderResult,
+        )
+
+        return LongImageRenderResult(path=self.path, embedded_urls=self.embedded_urls)
+
+
+@pytest.mark.asyncio
+async def test_dispatch_renders_long_image_and_removes_embedded_images(tmp_path):
+    image_path = tmp_path / "rendered.jpg"
+    image_path.write_bytes(b"jpeg")
+    sender = FakeSender()
+    sub = Subscription(
+        id=1,
+        user_id="user-1",
+        feed_id=10,
+        platform_name="qq_official",
+        target_session="qq_official:Group:1",
+    )
+    sub_repo = AsyncMock()
+    sub_repo.get_active_by_feed_id.return_value = [sub]
+    history_repo = AsyncMock()
+    history_repo.exists_success_by_scope_and_guid.return_value = False
+    history_repo.save.side_effect = lambda history: history
+    user_repo = AsyncMock()
+    user_repo.get_or_create.return_value = User(id="user-1")
+    renderer = FakeLongImageRenderer(
+        image_path, embedded_urls=("https://example.com/a.png",)
+    )
+
+    dispatcher = NotificationDispatcher(
+        subscription_repo=sub_repo,
+        push_history_repo=history_repo,
+        sender_provider=FakeSenderProvider(sender),
+        user_repo=user_repo,
+        long_image_renderer=renderer,
+    )
+
+    stats = await dispatcher.dispatch_to_feed_subscribers(
+        feed_id=10,
+        content="fallback",
+        entry_title="标题",
+        entry_link="https://example.com/entry",
+        media_items=[("image", "https://example.com/a.png")],
+        entry_guid="guid-render",
+        raw_entry=EntryContentContext(
+            title="标题",
+            summary="正文",
+            content="正文",
+            link="https://example.com/entry",
+            author="",
+            feed_title="来源",
+            feed_link="https://example.com/feed.xml",
+            media_items=(("image", "https://example.com/a.png"),),
+        ),
+    )
+
+    assert stats["success"] == 1
+    assert len(renderer.payloads) == 1
+    payload = renderer.payloads[0]
+    assert payload.title == "标题"
+    assert payload.body == "正文"
+    assert payload.source == "来源"
+    assert payload.link == "https://example.com/entry"
+    assert payload.images == ("https://example.com/a.png",)
+
+    request, _ = sender.requests[0]
+    assert request.message == ""
+    assert request.prepared_media is not None
+    assert request.prepared_media[0].local_path == image_path
+    assert request.media is None
+    assert not image_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_keeps_images_when_not_embedded(tmp_path):
+    image_path = tmp_path / "rendered.jpg"
+    image_path.write_bytes(b"jpeg")
+    sender = FakeSender()
+    sub = Subscription(
+        id=1,
+        user_id="user-1",
+        feed_id=10,
+        platform_name="qq_official",
+        target_session="qq_official:Group:1",
+    )
+    sub_repo = AsyncMock()
+    sub_repo.get_active_by_feed_id.return_value = [sub]
+    history_repo = AsyncMock()
+    history_repo.exists_success_by_scope_and_guid.return_value = False
+    history_repo.save.side_effect = lambda history: history
+    user_repo = AsyncMock()
+    user_repo.get_or_create.return_value = User(id="user-1")
+    renderer = FakeLongImageRenderer(image_path, embedded_urls=())
+
+    dispatcher = NotificationDispatcher(
+        subscription_repo=sub_repo,
+        push_history_repo=history_repo,
+        sender_provider=FakeSenderProvider(sender),
+        user_repo=user_repo,
+        long_image_renderer=renderer,
+    )
+
+    await dispatcher.dispatch_to_feed_subscribers(
+        feed_id=10,
+        content="fallback",
+        entry_title="标题",
+        entry_link="https://example.com/entry",
+        media_items=[("image", "https://example.com/a.png")],
+        entry_guid="guid-render-keep",
+        raw_entry=EntryContentContext(
+            title="标题",
+            summary="正文",
+            content="正文",
+            link="https://example.com/entry",
+            author="",
+            feed_title="来源",
+            feed_link="https://example.com/feed.xml",
+            media_items=(("image", "https://example.com/a.png"),),
+        ),
+    )
+
+    request, _ = sender.requests[0]
+    assert request.message == ""
+    assert request.prepared_media is not None
+    assert request.media == [("image", "https://example.com/a.png")]

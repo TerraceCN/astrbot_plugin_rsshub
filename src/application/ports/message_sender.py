@@ -29,6 +29,7 @@ class SendRequest:
     session_id: str
     message: str = ""
     media: list[tuple[str, str]] | None = None
+    prepared_media: list[Any] | None = None
     layout: list[LayoutFragment] | None = None
 
 

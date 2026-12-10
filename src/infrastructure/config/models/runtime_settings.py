@@ -140,6 +140,16 @@ class MediaPlatformLimits:
 
 
 @dataclass(frozen=True)
+class RenderSettings:
+    """Long-image rendering settings."""
+
+    always_render: bool = False
+    include_images: bool = True
+    text_threshold: int = 2000
+    retry_times: int = 2
+
+
+@dataclass(frozen=True)
 class MediaSettings:
     """Public media sending settings used by senders."""
 
@@ -185,6 +195,7 @@ class ApplicationSettings:
     # Required fields first (no defaults)
     media: MediaSettings  # No default to prevent silent omissions in builder
     # Optional fields with defaults
+    render: RenderSettings = field(default_factory=RenderSettings)
     basic: BasicSettings = field(default_factory=BasicSettings)
     fetch: FeedFetchSettings = field(default_factory=FeedFetchSettings)
     rss: RSSSettings = field(default_factory=RSSSettings)

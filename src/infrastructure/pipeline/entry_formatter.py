@@ -12,7 +12,6 @@ from ..utils import get_logger
 
 logger = get_logger()
 
-
 class EntryOutputFormat(str, Enum):
     """Output text format for platform-specific rendering."""
 
@@ -32,6 +31,17 @@ class EffectivePushOptions:
     display_entry_tags: bool = False
     style: int = 0
     display_media: bool = True
+
+
+@dataclass(frozen=True)
+class EntryFormattedParts:
+    """Plain-text entry pieces before they are joined into one message."""
+
+    title: str = ""
+    body: str = ""
+    tags: str = ""
+    via_suffix: str = ""
+    content: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,49 +84,38 @@ class EntryTextFormatter:
                 output_format,
             )
             output_format = EntryOutputFormat.PLAIN
-        body = await self.clean_text(
-            entry.content or entry.summary or "",
-            render_tables_as_images=(
-                options.display_media and self._table_to_image_enabled
-            ),
-        )
-        title = await self.clean_text(entry.title)
-        author = await self.clean_text(entry.author)
-        feed_title = await self.clean_text(entry.feed_title)
-        feed_link = str(entry.feed_link or "").strip()
-        link = str(entry.link or "").strip()
-
-        if options.display_title != -1:
-            body = self._remove_repeated_title(body, title)
-        if options.length_limit > 0 and body:
-            body = self._truncate(body, options.length_limit)
-
-        lines: list[str] = []
-        if options.display_title != -1 and title:
-            lines.append(title)
-        if body:
-            lines.append(body)
-        tags = ""
-        if options.display_entry_tags and entry.tags:
-            tags = " ".join(
-                f"#{tag.strip().lstrip('#')}" for tag in entry.tags if tag.strip()
-            )
-            if tags:
-                lines.append(tags)
 
         if output_format is EntryOutputFormat.MARKDOWN:
+            body, title, tags = await self._format_body_parts(entry, options)
             return self._format_markdown(
                 title=title,
                 body=body,
                 tags=tags,
-                link=link,
-                feed_title=feed_title,
-                feed_link=feed_link,
-                author=author,
+                link=str(entry.link or "").strip(),
+                feed_title=await self.clean_text(entry.feed_title),
+                feed_link=str(entry.feed_link or "").strip(),
+                author=await self.clean_text(entry.author),
                 options=options,
             )
 
-        content = "\n\n".join(part for part in lines if part)
+        return (await self.format_entry_parts(entry, options)).content
+
+    async def format_entry_parts(
+        self,
+        entry: EntryFormatInput,
+        options: EffectivePushOptions | None = None,
+    ) -> EntryFormattedParts:
+        """Format one entry and return its plain-text pieces separately.
+
+        Long-image rendering needs the title, body and via line as separate
+        blocks so the image header/footer do not duplicate the message body.
+        """
+        options = options or EffectivePushOptions()
+        body, title, tags = await self._format_body_parts(entry, options)
+        link = str(entry.link or "").strip()
+        feed_title = await self.clean_text(entry.feed_title)
+        feed_link = str(entry.feed_link or "").strip()
+        author = await self.clean_text(entry.author)
         via_suffix = self._build_via_suffix(
             link=link,
             feed_title=feed_title,
@@ -124,9 +123,49 @@ class EntryTextFormatter:
             author=author,
             options=options,
         )
+
+        lines: list[str] = []
+        if options.display_title != -1 and title:
+            lines.append(title)
+        if body:
+            lines.append(body)
+        if tags:
+            lines.append(tags)
+        content = "\n\n".join(part for part in lines if part)
         if via_suffix:
-            return f"{content}\n\n{via_suffix}" if content else via_suffix
-        return content
+            content = f"{content}\n\n{via_suffix}" if content else via_suffix
+        return EntryFormattedParts(
+            title=title if options.display_title != -1 else "",
+            body=body,
+            tags=tags,
+            via_suffix=via_suffix,
+            content=content,
+        )
+
+    async def _format_body_parts(
+        self,
+        entry: EntryFormatInput,
+        options: EffectivePushOptions,
+    ) -> tuple[str, str, str]:
+        body = await self.clean_text(
+            entry.content or entry.summary or "",
+            render_tables_as_images=(
+                options.display_media and self._table_to_image_enabled
+            ),
+        )
+        title = await self.clean_text(entry.title)
+
+        if options.display_title != -1:
+            body = self._remove_repeated_title(body, title)
+        if options.length_limit > 0 and body:
+            body = self._truncate(body, options.length_limit)
+
+        tags = ""
+        if options.display_entry_tags and entry.tags:
+            tags = " ".join(
+                f"#{tag.strip().lstrip('#')}" for tag in entry.tags if tag.strip()
+            )
+        return body, title, tags
 
     @staticmethod
     async def clean_text(value: str, *, render_tables_as_images: bool = True) -> str:
