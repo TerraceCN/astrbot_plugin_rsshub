@@ -73,7 +73,9 @@ class ImageContent(ContentNode):
     alt: str = Field(default="", description="替代文本")
 
     def get_plain(self) -> str:
-        return (self.alt or "").strip()
+        # 图片本身会作为媒体发送；alt 只用于可访问性/调试，不能混进正文，
+        # 否则 alt="a" 这类占位文案会在消息里重复出现。
+        return ""
 
 
 class GeneratedImageContent(ContentNode):

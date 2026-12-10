@@ -65,3 +65,44 @@ class TestHTMLParser:
         assert len(result.media) == 1
         assert isinstance(result.media[0], ImageContent)
         assert result.media[0].url == "https://example.com/image.png"
+
+    @pytest.mark.asyncio
+    async def test_parse_extracts_images_wrapped_in_anchor(self):
+        html = (
+            '<p>商品展示</p>'
+            '<a href="https://shop.example/item">'
+            '<img src="/a.jpg" alt="a" width="400"></a>'
+            '<a href="https://shop.example/item">'
+            '<img src="/b.jpg" alt="a" width="400"></a>'
+        )
+
+        result = await HTMLParser(html, feed_link="https://example.com/feed").parse()
+
+        assert [item.url for item in result.media] == [
+            "https://example.com/a.jpg",
+            "https://example.com/b.jpg",
+        ]
+        plain = result.html_tree.get_plain()
+        assert "shop.example/item" not in plain
+        assert plain.strip() == "商品展示"
+
+    @pytest.mark.asyncio
+    async def test_parse_keeps_image_with_short_ascii_alt(self):
+        result = await HTMLParser(
+            '<img src="/a.jpg" alt="a">',
+            feed_link="https://example.com/feed",
+        ).parse()
+
+        assert len(result.media) == 1
+        assert result.media[0].url == "https://example.com/a.jpg"
+        assert "a" not in result.html_tree.get_plain()
+
+    @pytest.mark.asyncio
+    async def test_parse_short_symbol_alt_stays_text(self):
+        result = await HTMLParser(
+            '<img src="/emoji.png" alt="😀">',
+            feed_link="https://example.com/feed",
+        ).parse()
+
+        assert result.media == []
+        assert "😀" in result.html_tree.get_plain()

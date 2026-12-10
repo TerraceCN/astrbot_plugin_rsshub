@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import html as html_lib
 import re
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -179,8 +180,11 @@ class HTMLParser:
                 if (
                     alt
                     and len(alt) <= 3
+                    and self._looks_like_symbol_alt(alt)
                     and not url.lower().endswith((".gif", ".webm", ".mp4", ".m4v"))
                 ):
+                    # 只把短 alt 的符号/emoji 当作文本，避免 alt="a" 这类
+                    # 占位文案把真实图片丢掉。
                     return TextContent(text=alt)
                 img = ImageContent(url=url, alt=alt)
                 self._append_media(img)
@@ -219,6 +223,12 @@ class HTMLParser:
                     file_item = FileContent(url=url, name=text)
                     self._append_media(file_item)
                     return file_item
+                # <a><img ...></a> 很常见：图片才是正文，不能把 href 当文本
+                # 输出，否则会出现多个链接被拼成一段 URL 的情况。
+                if tag.find(["img", "video", "audio"]):
+                    children = await self._parse_children(tag.children)
+                    if children:
+                        return children
                 return LinkContent(text=text or url, url=url)
             return TextContent(text=f"{text} ({href})" if text else href)
 
@@ -471,6 +481,20 @@ class HTMLParser:
         )
         return path.endswith(file_exts)
 
+    @staticmethod
+    def _looks_like_symbol_alt(alt: str) -> bool:
+        """Return True when a short alt string is emoji/symbol text."""
+        has_symbol = False
+        for char in str(alt or ""):
+            if char in {"\u200d", "\ufe0e", "\ufe0f"}:
+                continue
+            if not char.strip():
+                continue
+            if not unicodedata.category(char).startswith("S"):
+                return False
+            has_symbol = True
+        return has_symbol
+
     def _choose_image_src(self, tag: Tag) -> str:
         """优先从 srcset 选择最优图片源"""
         srcset = self._attr_str(tag, "srcset")
@@ -624,8 +648,6 @@ def build_layout_fragments(root: HtmlNode) -> list[LayoutFragment]:
             fragments.append(
                 LayoutFragment(kind="image", media_type="image", url=node.url)
             )
-            if node.alt:
-                text_parts.append(node.alt)
             return
         if isinstance(node, GeneratedImageContent):
             flush_text()
